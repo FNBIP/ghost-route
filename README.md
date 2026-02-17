@@ -1,36 +1,108 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 👻 ghost-route
 
-## Getting Started
+**Threat-aware, privacy-first routing engine for ground, UAV, and evacuation path planning.**
 
-First, run the development server:
+Live road graph from OpenStreetMap + real CCTV camera data + A\* with configurable threat penalties = routes that adapt to your operational context.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+---
+
+## What it does
+
+Most routing engines optimize for time or distance. **ghost-route** adds a third axis: **threat exposure**. It fetches the real road network and mapped surveillance infrastructure from OpenStreetMap, builds a weighted graph, and computes paths that minimize (or maximize) exposure to threats depending on your chosen mode.
+
+| Mode | Description |
+|---|---|
+| 👁 **Privacy** | Avoid CCTV cameras and checkpoints |
+| 🛡 **Safety** | Maximize camera coverage and lit roads |
+| ⚡ **Tactical** | Avoid choke points, bridges, known checkpoints |
+| 🚨 **Evac** | Redundant paths, avoid all threat clusters |
+| 🛸 **UAV** | Avoid no-fly zones and populated areas |
+
+---
+
+## Architecture
+
+```
+Overpass API (OSM) ──► Road graph builder ──► A* with threat weights ──► Route
+                  └──► CCTV/surveillance  ──► Edge penalty model   ──►
+                        node extractor
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- **Road network**: queried live from Overpass API for the bounding box between origin and destination
+- **Camera data**: OpenStreetMap `surveillance=camera` and `surveillance:type=camera` tags
+- **Graph**: nodes are road intersections + shape points, edges carry both distance and threat weight
+- **A\***: heuristic = haversine distance; edge cost = `distanceM × threatWeight`
+- **Threat weight model**: per-mode penalty functions that increase or decrease edge cost based on proximity to threat nodes
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Getting started
 
-## Learn More
+### Prerequisites
 
-To learn more about Next.js, take a look at the following resources:
+- Node.js 18+
+- A [Mapbox GL JS token](https://account.mapbox.com/access-tokens/) (free tier works)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Install
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+git clone https://github.com/FNBIP/ghost-route
+cd ghost-route
+npm install
+cp .env.local.example .env.local
+# Edit .env.local and add your Mapbox token
+npm run dev
+```
 
-## Deploy on Vercel
+Open [http://localhost:3000](http://localhost:3000).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Usage
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Select a **routing mode** in the sidebar
+2. Enter origin and destination as `lat, lng` coordinates
+3. Click **Compute Route**
+4. Toggle layers to see camera positions and threat heatmap
+
+---
+
+## Stack
+
+| Layer | Tech |
+|---|---|
+| Framework | Next.js 15 (App Router) |
+| Map | Mapbox GL JS + react-map-gl |
+| State | Zustand |
+| Styling | Tailwind CSS v4 |
+| Language | TypeScript |
+| Road data | OpenStreetMap via Overpass API |
+| Routing | Custom A\* on OSM road graph |
+
+---
+
+## Roadmap
+
+- [ ] Click-to-set origin/destination on map
+- [ ] Manual threat node placement (checkpoints, incidents)
+- [ ] ACLED / GDELT incident feed integration
+- [ ] GPX / KML route export
+- [ ] UAV altitude layer (3D routing)
+- [ ] Multi-route comparison (privacy vs. shortest overlay)
+- [ ] Offline mode with pre-downloaded OSM tiles
+
+---
+
+## Research basis
+
+Inspired by [OSRM-CCTV (arXiv:2108.09369)](https://arxiv.org/abs/2108.09369) — the first academic work on CCTV-aware routing — and extended to a production-grade multi-mode threat routing system.
+
+---
+
+## License
+
+MIT
+
+---
+
+## Contributing
+
+Issues and PRs welcome. If you have local CCTV datasets, checkpoint databases, or incident feeds you want integrated, open an issue.
