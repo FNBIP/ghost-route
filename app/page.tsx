@@ -1,9 +1,6 @@
-import dynamic from "next/dynamic";
 import ModeSelector from "@/components/ModeSelector";
 import RoutePanel from "@/components/RoutePanel";
-
-// GhostMap must be loaded client-side only (Mapbox GL uses browser APIs)
-const GhostMap = dynamic(() => import("@/components/GhostMap"), { ssr: false });
+import GhostMapClient from "@/components/GhostMapClient";
 
 export default function Home() {
   return (
@@ -40,7 +37,7 @@ export default function Home() {
 
       {/* Map */}
       <div className="relative flex-1">
-        <GhostMap />
+        <GhostMapClient />
       </div>
     </main>
   );

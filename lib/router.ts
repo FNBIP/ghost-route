@@ -1,6 +1,6 @@
 import type { LatLng, RouteResult, ThreatNode, RoutingMode } from "@/types";
-import { fetchRoadNetwork, fetchSurveillanceNodes } from "./overpass";
-import { buildGraph, nearestNode } from "./graph";
+import { fetchOSMData } from "./overpass";
+import { buildGraph, nearestNode, haversineM } from "./graph";
 import { astar, computeThreatScore, countCameraExposures } from "./astar";
 
 export async function computeRoute(
@@ -9,15 +9,12 @@ export async function computeRoute(
   mode: RoutingMode,
   extraThreats: ThreatNode[] = []
 ): Promise<RouteResult> {
-  // 1. Fetch OSM data in parallel
-  const [overpassData, cameras] = await Promise.all([
-    fetchRoadNetwork(origin, destination),
-    fetchSurveillanceNodes(origin, destination),
-  ]);
+  // 1. Single Overpass call — returns both road network and cameras
+  const { overpassData, cameras } = await fetchOSMData(origin, destination);
 
   const allThreats = [...cameras, ...extraThreats];
 
-  // 2. Extract ways from Overpass response
+  // 2. Extract ways
   const ways = overpassData.elements.filter((el) => el.type === "way") as Parameters<
     typeof buildGraph
   >[0];
@@ -49,15 +46,11 @@ export async function computeRoute(
   }
 
   // 6. Build waypoints array
-  const waypoints: LatLng[] = pathIds.map((id) => {
-    const node = graph.get(id)!;
-    return node.position;
-  });
+  const waypoints: LatLng[] = pathIds.map((id) => graph.get(id)!.position);
 
-  // 7. Compute metrics
+  // 7. Compute total distance (static import, no dynamic import in loop)
   let totalDistanceM = 0;
   for (let i = 0; i < waypoints.length - 1; i++) {
-    const { haversineM } = await import("./graph");
     totalDistanceM += haversineM(waypoints[i], waypoints[i + 1]);
   }
 

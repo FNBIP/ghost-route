@@ -1,6 +1,9 @@
 import type { LatLng, OverpassResponse, ThreatNode } from "@/types";
 
-const OVERPASS_ENDPOINT = "https://overpass-api.de/api/interpreter";
+const OVERPASS_ENDPOINTS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+];
 
 /** Build an Overpass QL query for CCTV cameras and road network within a bbox */
 export function buildQuery(bbox: [number, number, number, number]): string {
@@ -31,25 +34,51 @@ export function computeBbox(
   ];
 }
 
-/** Fetch Overpass data and extract CCTV threat nodes */
-export async function fetchSurveillanceNodes(
+/** Fetch from Overpass with automatic fallback to mirror on 429/5xx */
+async function overpassFetch(query: string): Promise<OverpassResponse> {
+  let lastError: Error = new Error("No endpoints available");
+
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: `data=${encodeURIComponent(query)}`,
+      });
+
+      if (res.status === 429 || res.status >= 500) {
+        lastError = new Error(`Overpass API error: ${res.status} (tried ${endpoint})`);
+        // wait 1s before trying the next mirror
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
+
+      if (!res.ok) {
+        throw new Error(`Overpass API error: ${res.status}`);
+      }
+
+      return res.json();
+    } catch (e) {
+      lastError = e instanceof Error ? e : new Error(String(e));
+    }
+  }
+
+  throw lastError;
+}
+
+/**
+ * Single Overpass call that returns both road ways and CCTV camera nodes.
+ * Avoids the double-request problem that triggers 429s.
+ */
+export async function fetchOSMData(
   origin: LatLng,
   destination: LatLng
-): Promise<ThreatNode[]> {
+): Promise<{ overpassData: OverpassResponse; cameras: ThreatNode[] }> {
   const bbox = computeBbox(origin, destination, 0.015);
   const query = buildQuery(bbox);
+  const overpassData = await overpassFetch(query);
 
-  const res = await fetch(OVERPASS_ENDPOINT, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: `data=${encodeURIComponent(query)}`,
-  });
-
-  if (!res.ok) throw new Error(`Overpass API error: ${res.status}`);
-
-  const data: OverpassResponse = await res.json();
-
-  return data.elements
+  const cameras: ThreatNode[] = overpassData.elements
     .filter((el) => el.type === "node" && "lat" in el)
     .map((el) => {
       if (el.type !== "node") throw new Error("unreachable");
@@ -57,28 +86,28 @@ export async function fetchSurveillanceNodes(
         id: `cctv-${el.id}`,
         type: "cctv" as const,
         position: { lat: el.lat, lng: el.lon },
-        radius: 30, // 30m default camera coverage radius
+        radius: 30,
         label: el.tags?.description ?? el.tags?.operator ?? "Surveillance camera",
         severity: 0.7,
       };
     });
+
+  return { overpassData, cameras };
 }
 
-/** Fetch road network ways from Overpass */
+// Keep these exports for any direct consumers
+export async function fetchSurveillanceNodes(
+  origin: LatLng,
+  destination: LatLng
+): Promise<ThreatNode[]> {
+  const { cameras } = await fetchOSMData(origin, destination);
+  return cameras;
+}
+
 export async function fetchRoadNetwork(
   origin: LatLng,
   destination: LatLng
 ): Promise<OverpassResponse> {
-  const bbox = computeBbox(origin, destination, 0.015);
-  const query = buildQuery(bbox);
-
-  const res = await fetch(OVERPASS_ENDPOINT, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: `data=${encodeURIComponent(query)}`,
-  });
-
-  if (!res.ok) throw new Error(`Overpass API error: ${res.status}`);
-
-  return res.json();
+  const { overpassData } = await fetchOSMData(origin, destination);
+  return overpassData;
 }
